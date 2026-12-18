@@ -67,6 +67,9 @@ alertmanager:
         # On an always-on server you would send it: monitoring is blind.
         - receiver: "null"
           matchers: ['alertname = "NoInternet"']
+        # Secrets that stopped syncing from OpenBao (deploy/secrets/alerts.yaml).
+        - receiver: discord
+          matchers: ['alertname =~ "SecretStoreNotReady|ExternalSecretNotSynced|ExternalSecretsDown"']
         # Our own alerts.
         - receiver: discord
           matchers: ['namespace = "uptime-watch"']

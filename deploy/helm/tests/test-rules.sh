@@ -23,6 +23,8 @@ yq '.spec.source.helm.valuesObject' <"$ROOT/deploy/argocd/apps/uptime-watch.yaml
 helm template uptime-watch "$ROOT/deploy/helm/uptime-watch" -n uptime-watch -f "$work/values.yaml" \
   --show-only templates/monitoring.yaml \
   | yq 'select(.kind == "PrometheusRule") | .spec' >"$work/rules.yaml"
+# The alerts for secrets from OpenBao are plain YAML, not part of the chart.
+yq '.spec' <"$ROOT/deploy/secrets/alerts.yaml" >"$work/secrets-rules.yaml"
 
 # promtool runs as the user "nobody" in its container: let it read the files.
 chmod -R a+rX "$work"

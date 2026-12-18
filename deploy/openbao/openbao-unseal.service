@@ -1,0 +1,25 @@
+# systemd unit: unseal the local OpenBao each time this machine starts.
+#
+# OpenBao comes back after a restart (its container restarts with Docker),
+# but sealed: it cannot read its own data until it gets the unseal key. This
+# runs `make openbao-up` once Docker is up, which unseals it with the key in
+# ~/.config/uptime-watch/openbao-init.json. On a laptop that key is already in
+# a file next to OpenBao, so this adds no risk; on a server, use auto-unseal
+# with a cloud KMS instead (ADR 0013).
+#
+# `make openbao-autounseal` installs it, filling in @USER@ and @DIR@.
+# Check it with: systemctl status uptime-watch-openbao-unseal
+# Its output:    journalctl -u uptime-watch-openbao-unseal
+[Unit]
+Description=Unseal the local OpenBao of uptime-watch
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@DIR@
+ExecStart=/usr/bin/make openbao-up
+
+[Install]
+WantedBy=multi-user.target

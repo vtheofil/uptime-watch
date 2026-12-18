@@ -1,8 +1,9 @@
 # Cases for the chart's alert rules, run by test-rules.sh (`make test-rules`).
 # Each case gives the metric values minute by minute ("0x15" = 0, sixteen
 # times) and says which alerts fire at a given time. rules.yaml is the chart
-# rendered with the values Argo CD uses.
-rule_files: [rules.yaml]
+# rendered with the values Argo CD uses; secrets-rules.yaml is
+# deploy/secrets/alerts.yaml.
+rule_files: [rules.yaml, secrets-rules.yaml]
 evaluation_interval: 1m
 
 tests:
@@ -121,3 +122,72 @@ tests:
       - eval_time: 5m
         alertname: NoInternet
         exp_alerts: []
+
+  # ---- secrets from OpenBao (deploy/secrets/alerts.yaml) ----
+
+  - name: OpenBao sealed - the store alert fires, the per-secret one stays quiet
+    interval: 1m
+    input_series:
+      - series: clustersecretstore_status_condition{condition="Ready", name="openbao", status="False"}
+        values: "1x40"
+      - series: externalsecret_status_condition{condition="Ready", name="alertmanager-discord", namespace="monitoring", status="False"}
+        values: "1x40"
+      - series: up{job="external-secrets-metrics"}
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: SecretStoreNotReady
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: SecretStoreNotReady
+        exp_alerts:
+          - exp_labels: { name: openbao, severity: warning }
+            exp_annotations:
+              summary: "Secret store openbao is not ready"
+              description: "External Secrets cannot read OpenBao through the store openbao, so no secret is refreshed. The Secrets keep their last values for now. Most often OpenBao is sealed after a restart: make openbao-up."
+              runbook_url: https://github.com/vtheofil/uptime-watch/blob/main/docs/runbook.md#secrets-is-degraded
+      - eval_time: 40m
+        alertname: ExternalSecretNotSynced
+        exp_alerts: []
+
+  - name: one secret fails while the store works - its own alert after 30 minutes
+    interval: 1m
+    input_series:
+      - series: clustersecretstore_status_condition{condition="Ready", name="openbao", status="False"}
+        values: "0x40"
+      - series: externalsecret_status_condition{condition="Ready", name="image-updater-git", namespace="argocd", status="False"}
+        values: "1x40"
+      - series: externalsecret_status_condition{condition="Ready", name="alertmanager-discord", namespace="monitoring", status="False"}
+        values: "0x40"
+      - series: up{job="external-secrets-metrics"}
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: ExternalSecretNotSynced
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: ExternalSecretNotSynced
+        exp_alerts:
+          - exp_labels: { namespace: argocd, name: image-updater-git, severity: warning }
+            exp_annotations:
+              summary: "Secret argocd/image-updater-git is not synced"
+              description: "External Secrets cannot copy argocd/image-updater-git from OpenBao, although the store works. Is the value stored in OpenBao, under the key the ExternalSecret names?"
+              runbook_url: https://github.com/vtheofil/uptime-watch/blob/main/docs/runbook.md#secrets-is-degraded
+      - eval_time: 31m
+        alertname: SecretStoreNotReady
+        exp_alerts: []
+
+  - name: External Secrets not running - no metrics at all, still an alert
+    interval: 1m
+    input_series:
+      - series: up{job="external-secrets-metrics"}
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: ExternalSecretsDown
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "External Secrets is down"
+              description: "Prometheus cannot scrape External Secrets, so no secret is refreshed and the secret alerts cannot fire."
+              runbook_url: https://github.com/vtheofil/uptime-watch/blob/main/docs/runbook.md#secrets-is-degraded

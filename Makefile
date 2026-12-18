@@ -142,6 +142,14 @@ kind-token: ## print the ADMIN_TOKEN of the app in kind
 openbao-up: ## start OpenBao next to kind, initialise it once and unseal it (after kind-up)
 	./deploy/openbao/setup.sh
 
+.PHONY: openbao-autounseal
+openbao-autounseal: ## install a systemd service that unseals OpenBao each time this machine starts (asks for sudo)
+	sed -e "s|@USER@|$$(id -un)|" -e "s|@DIR@|$(CURDIR)|" deploy/openbao/openbao-unseal.service \
+	  | sudo tee /etc/systemd/system/uptime-watch-openbao-unseal.service >/dev/null
+	sudo systemctl daemon-reload
+	sudo systemctl enable uptime-watch-openbao-unseal.service
+	@echo "Installed. Try it now: sudo systemctl start uptime-watch-openbao-unseal && journalctl -u uptime-watch-openbao-unseal -n 20"
+
 .PHONY: openbao-down
 openbao-down: ## stop OpenBao (the secrets stay in its Docker volume)
 	docker compose -p uptime-watch-openbao -f deploy/openbao/compose.yaml down

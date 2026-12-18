@@ -342,6 +342,9 @@ DATABASE_URL='postgres://uptime:uptime@localhost:5433/uptime?sslmode=disable' \
 | `UptimeWorkerDown` | no worker pod can be scraped for 5 minutes |
 | `UptimeAPIDown` | no API pod can be scraped for 5 minutes |
 | `NoInternet` | every canary target (`github`, `cloudflare`, `google`) is down while `self` is up: our network, not theirs. While it fires, `TargetDown` is held back |
+| `SecretStoreNotReady` | External Secrets cannot read OpenBao for 15 minutes (usually: sealed after a restart). Rules in `deploy/secrets/alerts.yaml` |
+| `ExternalSecretNotSynced` | one secret has not synced for 30 minutes while the store works |
+| `ExternalSecretsDown` | External Secrets itself cannot be scraped for 15 minutes |
 
 `NoInternet` exists because this runs on a laptop: without Wi-Fi every outside
 target fails, and Discord would get one `TargetDown` per site when the network
@@ -401,6 +404,12 @@ make kind-argocd`) brings the webhook back by itself.
   it and the secrets cannot be opened again. OpenBao starts sealed after every
   restart; `make openbao-up` unseals it, `make openbao-down` stops it (the
   secrets stay in its Docker volume). The UI is on <http://127.0.0.1:8200/ui>.
+- `make openbao-autounseal` (once, asks for sudo) installs a systemd service
+  that runs `make openbao-up` each time this machine starts, after Docker:
+  `systemctl status uptime-watch-openbao-unseal` shows whether it ran. The
+  key is already in a file on this machine, so this adds no risk here; a
+  server would use auto-unseal with a cloud KMS
+  ([ADR 0013](docs/adr/0013-unseal-on-start-and-alert-on-secrets.md)).
 - No OpenBao token is stored in the cluster. External Secrets logs in with
   **Kubernetes auth**: it gets a short-lived token of the ServiceAccount
   `external-secrets/openbao-auth` from Kubernetes, OpenBao asks the cluster's

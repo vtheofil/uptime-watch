@@ -175,30 +175,43 @@ editing one that has run.
 
 ### secrets is Degraded
 
-`secrets` is Degraded, and so is `root`: the root app takes its health from
-its Applications, so one Degraded child is enough. Its sync is still
-`Succeeded`, and nothing else is held up (`secrets` is the last wave).
-The ExternalSecrets cannot read OpenBao:
+The alerts `SecretStoreNotReady`, `ExternalSecretNotSynced` and
+`ExternalSecretsDown` link here. In Argo CD, `secrets` is Degraded, and so is
+`root`: the root app takes its health from its Applications, so one Degraded
+child is enough. Its sync is still `Succeeded`, and nothing else is held up
+(`secrets` is the last wave). The Secrets in the cluster keep their last
+values, so Discord and Image Updater go on working: nothing breaks until a
+secret changes, which is why this can go unnoticed for weeks without the alerts.
+
+Go down one level at a time: the store first, since every ExternalSecret uses it.
 
 ```bash
-k get clustersecretstore openbao
-k -n monitoring get externalsecret alertmanager-discord -o jsonpath='{.status.conditions[0].message}{"\n"}'
+k get clustersecretstore openbao          # STATUS, READY
+k get externalsecret -A                   # STATUS, READY, LAST SYNC: the last good copy
+k describe clustersecretstore openbao | tail -15   # Last Transition Time: since when
 ```
 
-External Secrets' log has the exact reason:
-`k -n external-secrets logs deploy/external-secrets --since=15m | grep error`.
+The store's message ("unable to create client") is generic; External
+Secrets' log has the whole error. Its last part is the cause:
+
+```bash
+k -n external-secrets logs deploy/external-secrets --since=10m | jq -r 'select(.level=="error") | .error' | tail -3
+```
 
 | Cause | How to tell | Fix |
 |---|---|---|
 | OpenBao is not running | `docker ps` has no `uptime-watch-openbao` | `make openbao-up` |
-| OpenBao restarted (a reboot) and is sealed | `curl -s 127.0.0.1:8200/v1/sys/seal-status` says `"sealed":true` | `make openbao-up` |
+| OpenBao restarted (a reboot) and is sealed | the log ends in `Code: 503 … Vault is sealed`; `curl -s 127.0.0.1:8200/v1/sys/seal-status` says `"sealed":true` | `make openbao-up`; `make openbao-autounseal` once, so a restart unseals it by itself |
 | OpenBao does not know this cluster (rebuilt while OpenBao was down) | `make kind-openbao-auth` ends with a test login: it fails, with the reason | `make kind-openbao-auth` |
 | The webhook is not stored | the store is Ready, the ExternalSecret is not | `make openbao-discord` |
 
 Then `make kind-refresh-secrets`. After failing for a long time, External
 Secrets waits longer and longer between attempts (up to about 16 minutes);
-the refresh changes the ExternalSecret, which makes it try at once. Meanwhile
-Alertmanager keeps the last copy of the Secret, so Discord keeps working.
+the refresh changes the ExternalSecret, which makes it try at once.
+
+Did the automatic unseal run after the last restart?
+`systemctl status uptime-watch-openbao-unseal` and
+`journalctl -u uptime-watch-openbao-unseal -b` (this boot) show it.
 
 ### Roll back a release
 

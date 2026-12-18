@@ -4,5 +4,5 @@ helm:
     value: ghcr.io/vtheofil/uptime-watch
     forcestring: true
   - name: image.tag
-    value: 348954783ddc0c10545edd95a5d156bd7c348e41
+    value: a0eedab00d00cc78ee929e97a0e795a314b813ec
     forcestring: true
